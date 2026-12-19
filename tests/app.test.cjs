@@ -295,3 +295,124 @@ test('tema automático é aceito no backup e, sem preferência do aparelho, cai 
   assert.equal(JSON.parse(storage.get(key)).cfg.tema, 'auto');
   assert.equal(app.run('temaEfetivo()'), 'escuro');
 });
+
+test('reabrir após gerar esteira mantém o treino ativo, o histórico e as preferências', async () => {
+  const storage = new Map();
+  const inicial = abrir(storage);
+  await inicial.selecionarBackup(backupV16());
+  inicial.elemento('#btnImport').onclick();
+  inicial.elemento('#eTipo').value = 'subida';
+  inicial.elemento('#eGerar').onclick();
+  inicial.run('getW(DB.ativo).blocos[0].itens[0].feito[0] = true; save()');
+  const antes = storage.get(key);
+  const salvo = JSON.parse(antes);
+  assert.equal(salvo.treinos.length, 2);
+  assert.equal(salvo.cfg.esteira.tipo, 'subida');
+
+  const reaberto = abrir(storage);
+  assert.equal(storage.get(key), antes);
+  assert.equal(reaberto.run('leituraFalhou'), false);
+  assert.deepEqual(JSON.parse(reaberto.run('JSON.stringify(DB)')), salvo);
+  assert.equal(reaberto.elemento('#eTipo').value, 'subida');
+  assert.deepEqual(JSON.parse(reaberto.run('backupTxt()')).treinos, salvo.treinos);
+  assert.equal(reaberto.run('save()'), true);
+  assert.deepEqual(JSON.parse(storage.get(key)), salvo);
+});
+
+test('mesclar avisa sobre conflitos e preserva cargas, séries e extras mesmo se o backup foi concluído', async () => {
+  for (const divergencia of [{carga: 35}, {feito: [false, true]}, {extra: []}]) {
+    const local = backupV16();
+    local.treinos[0].status = 'ativo';
+    delete local.treinos[0].concluido;
+    const storage = new Map([[key, JSON.stringify(local)]]);
+    const app = abrir(storage);
+    const recebido = backupV16();
+    Object.assign(recebido.treinos[0].blocos[0].itens[0], divergencia);
+    recebido.treinos.push({...backupV16().treinos[0], id: 'treino-2', nome: 'Novo treino'});
+
+    for (let vez = 0; vez < 2; vez++) {
+      await app.selecionarBackup(recebido);
+      assert.match(app.elemento('#importSummary').innerHTML, /conflito/i);
+      app.elemento('#btnMesclar').onclick();
+      assert.deepEqual(JSON.parse(storage.get(key)).treinos, [local.treinos[0], recebido.treinos[1]]);
+    }
+  }
+});
+
+test('mesclar aceita progresso compatível no mesmo treino ativo', async () => {
+  const recebido = backupV16();
+  recebido.treinos[0].status = 'ativo';
+  delete recebido.treinos[0].concluido;
+  const local = structuredClone(recebido);
+  Object.assign(local.treinos[0].blocos[0].itens[0], {feito: [true, false], extra: []});
+  const storage = new Map([[key, JSON.stringify(local)]]);
+  const app = abrir(storage);
+
+  await app.selecionarBackup(recebido);
+  app.elemento('#btnMesclar').onclick();
+  assert.deepEqual(JSON.parse(storage.get(key)).treinos, recebido.treinos);
+});
+
+test('falha de leitura não exporta um histórico vazio nem modifica o original', async () => {
+  const original = '{"treinos":';
+  const storage = new Map([[key, original]]);
+  const app = abrir(storage);
+  assert.equal(app.run('leituraFalhou'), true);
+  assert.equal(app.run('backupTxt()'), null);
+  await app.elemento('#btnExport').onclick();
+  await app.elemento('#btnCopy').onclick();
+  assert.match(app.elemento('#toast').textContent, /backup vazio/);
+  await app.selecionarBackup(backupV16());
+  app.elemento('#btnMesclar').onclick();
+  assert.equal(storage.get(key), original);
+  assert.equal(app.run('save()'), false);
+});
+
+test('atualizar respeita o cronômetro e a sessão de outra janela', () => {
+  const app = abrir();
+  app.run(`
+    var pedidos=0, recargas=0, location={reload(){ recargas++ }};
+    swReg={waiting:{postMessage(msg){if(msg.tipo==="atualizar-codice")pedidos++}}};
+    TM.h=1;
+  `);
+  app.elemento('#btnUpd').onclick();
+  assert.equal(app.run('pedidos'), 0);
+  assert.match(app.elemento('#toast').textContent, /cronômetro/);
+  app.run('swReg.waiting=null; aoTrocarControle()');
+  assert.equal(app.run('recargas'), 0);
+  app.run('TM.h=null');
+  app.elemento('#btnBuscarVer').onclick();
+  assert.equal(app.run('recargas'), 1);
+});
+
+test('a atualização solicitada recarrega uma vez e evita descartar alterações não salvas', () => {
+  const storage = new Map();
+  const app = abrir(storage);
+  app.run(`
+    var pedidos=0, recargas=0, location={reload(){recargas++}};
+    swReg={waiting:{postMessage(){pedidos++}}};
+  `);
+  storage.set(key, JSON.stringify(backupV16()));
+  assert.equal(app.run('DB.cfg.desc=45; save()'), false);
+  app.elemento('#btnUpd').onclick();
+  assert.equal(app.run('pedidos'), 0);
+  assert.equal(app.run('recargas'), 0);
+  assert.match(app.elemento('#toast').textContent, /sem salvar/);
+
+  const outra = abrir(storage);
+  outra.run(`
+    var pedidos=0, recargas=0, location={reload(){recargas++}};
+    swReg={waiting:{postMessage(){pedidos++}}};
+  `);
+  outra.elemento('#btnUpd').onclick();
+  assert.equal(outra.run('pedidos'), 1);
+  outra.run('aoTrocarControle(); aoTrocarControle()');
+  assert.equal(outra.run('recargas'), 1);
+});
+
+test('falha de rede não confirma que a versão está em dia', async () => {
+  const app = abrir();
+  app.run('swReg={async update(){throw new Error("offline")}}');
+  await app.elemento('#btnBuscarVer').onclick();
+  assert.match(app.elemento('#statusVer').textContent, /internet/);
+});

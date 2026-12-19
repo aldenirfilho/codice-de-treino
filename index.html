@@ -411,6 +411,7 @@ body.desk #metasLista{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;alig
       <div class="card"><b>📏 Distância e 🔥 calorias por sessão</b><div class="chartbox"><canvas id="chEstKm"></canvas></div></div>
       <div class="card"><b>⚡ Velocidade média e ⛰️ subida por sessão</b><div class="chartbox"><canvas id="chEstVel"></canvas></div></div>
     </div>
+    <div class="hint" id="estVazio" style="margin-top:6px" hidden>🏃 Gere uma sessão em <b>Montar → Esteira personalizada</b> e marque os segmentos para ver os gráficos.</div>
     <div class="hint" id="estHint" style="margin-top:6px">Contam os segmentos marcados ✔ das sessões geradas pela Esteira personalizada (o campo <b>Feito</b> em min, quando preenchido, substitui o tempo planejado). Calorias pela equação do ACSM, com o peso mais recente até a data da sessão.</div>
   </section>
 
@@ -474,9 +475,9 @@ body.desk #metasLista{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;alig
     <h2>🎨 Aparência</h2>
     <div class="card">
       <div class="temas" id="temasCard">
-        <button class="tema-op" data-tema="escuro"><span class="tprev escuro"><i></i><i></i><i></i></span><b>🌙 Escuro</b><small>Obsidiana, ouro e ciano. Melhor à noite e no plantão.</small></button>
-        <button class="tema-op" data-tema="claro"><span class="tprev claro"><i></i><i></i><i></i></span><b>☀️ Claro</b><small>Pergaminho. Melhor no sol e de dia.</small></button>
-        <button class="tema-op" data-tema="auto"><span class="tprev auto"><i></i><i></i><i></i></span><b>🌓 Automático (sistema)</b><small>Segue o iPhone/Mac: claro de dia, escuro à noite.</small></button>
+        <button class="tema-op" data-tema="escuro"><span class="tprev escuro"><i></i><i></i><i></i></span><b>🌙 Escuro</b><small>Fundo escuro com detalhes dourados e azuis.</small></button>
+        <button class="tema-op" data-tema="claro"><span class="tprev claro"><i></i><i></i><i></i></span><b>☀️ Claro</b><small>Fundo claro em tom de pergaminho.</small></button>
+        <button class="tema-op" data-tema="auto"><span class="tprev auto"><i></i><i></i><i></i></span><b>🌓 Automático (sistema)</b><small>Acompanha o modo claro ou escuro do aparelho.</small></button>
       </div>
       <div class="hint" id="temaInfo" style="margin-top:8px"></div>
     </div>
@@ -484,9 +485,9 @@ body.desk #metasLista{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;alig
     <div class="card">
       <div class="kpis" id="syncKpis"></div>
       <ol class="sync-passos">
-        <li><b>📤 No aparelho com os dados:</b> toque em <b>Enviar meus dados</b> e escolha <b>AirDrop</b> para o outro aparelho, ou <b>Salvar em Arquivos → iCloud Drive</b> (crie a pasta <i>Códice</i>).</li>
-        <li><b>📥 No outro aparelho:</b> em <b>Receber dados</b>, escolha o arquivo e toque em <b>🔄 Mesclar</b>. Nada é apagado: treinos novos entram e, quando o mesmo treino existe nos dois, fica a versão com mais séries marcadas.</li>
-        <li><b>🔁 Faça o caminho de volta</b> (do segundo para o primeiro) para os dois ficarem iguais.</li>
+        <li>📤 Toque em <b>Enviar meus dados</b> e compartilhe por AirDrop ou salve em Arquivos.</li>
+        <li>📥 No outro aparelho, abra <b>Receber dados</b>, escolha o arquivo e confira a prévia. Toque em <b>Mesclar</b> para incluir os registros compatíveis.</li>
+        <li>🔁 Repita no sentido inverso. Se houver conflito em um treino, cada aparelho mantém a própria versão. Guarde os dois backups até conferir.</li>
       </ol>
       <button class="btn" id="btnExport">📤 Enviar meus dados (AirDrop · iCloud · Arquivos)</button>
       <button class="btn sec" id="btnCopy">📋 Copiar backup (texto)</button>
@@ -496,19 +497,20 @@ body.desk #metasLista{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;alig
         <textarea id="tImport" placeholder="Cole aqui o backup copiado em Dados → Copiar backup"></textarea>
         <button class="btn sec" id="btnLerColado">Ler backup colado</button>
       </details>
-      <div id="importPreview" hidden>
+      <div id="importPreview" aria-live="polite" hidden>
         <p class="alert" id="importSummary"></p>
         <button class="btn" id="btnMesclar">🔄 Mesclar com os dados deste aparelho (recomendado)</button>
         <button class="btn sec" id="btnImport">Restaurar e substituir meus dados</button>
       </div>
-      <div class="hint" style="margin-top:8px">🔒 O arquivo leva seus registros pessoais (treinos, medidas, metas): envie só para os seus aparelhos. Nada sobe para servidor nenhum.</div>
+      <div class="hint" style="margin-top:8px">🔒 O arquivo inclui treinos, medidas e metas. Compartilhe apenas com seus próprios aparelhos.</div>
     </div>
     <h2>🧭 Versão do app</h2>
     <div class="card">
       <div class="hint" id="verInfo"></div>
+      <div class="hint" id="statusVer" role="status"></div>
       <button class="btn sec" id="btnBuscarVer">🔄 Procurar atualização</button>
     </div>
-    <h2>💾 Zona de perigo</h2>
+    <h2>🗑️ Excluir histórico</h2>
     <div class="card">
       <button class="btn del" id="btnApagar" style="margin-top:18px">🗑️ Apagar todos os dados</button>
     </div>

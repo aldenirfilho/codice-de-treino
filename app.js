@@ -39,6 +39,22 @@ const treinoValido=w=>registro(w)&&idValido(w.id)&&texto(w.nome)&&dataValida(w.d
   &&["ativo","concluido"].includes(w.status)&&numero(w.criado)&&numeroOpcional(w.concluido)
   &&(w.texto==null||texto(w.texto))&&Array.isArray(w.blocos)&&w.blocos.length>0&&w.blocos.every(blocoValido);
 
+/* As preferências da esteira já podem existir na primeira leitura do histórico. */
+const EST_TIPOS={
+  leve:{n:"🚶 Caminhada leve",d:"Recuperação ativa e dias pós-plantão. Ritmo de conversa fácil (Z1–Z2)."},
+  z2:{n:"🔥 Zona 2 · queima de gordura",d:"Caminhada rápida inclinada: base aeróbica e maior uso de gordura como combustível. Dá para conversar em frases curtas."},
+  subida:{n:"⛰️ Subida progressiva",d:"Rampa crescente a cada 3 min (estilo 12-3-30): baixo impacto e alto gasto. Não se segure no corrimão."},
+  inter:{n:"⚡ Intervalado caminhada/corrida",d:"Alterna tiros de corrida e caminhada de recuperação. Melhora VO₂máx e condicionamento."},
+  corrida:{n:"🏃 Corrida progressiva",d:"Corrida contínua em blocos de 5 min, cada um um pouco mais rápido."}
+};
+const EST_PADRAO={tipo:"z2",dur:30,nivel:2,vc:5.5,vr:8,incMax:12,idade:37};
+const limitar=(v,a,b,p)=>numero(v)&&v>=a&&v<=b?v:p;
+function esteiraCfgValida(e){
+  return{tipo:Object.hasOwn(EST_TIPOS,e.tipo)?e.tipo:EST_PADRAO.tipo,dur:[20,30,40,45,60].includes(e.dur)?e.dur:EST_PADRAO.dur,
+    nivel:[1,2,3].includes(e.nivel)?e.nivel:EST_PADRAO.nivel,vc:limitar(e.vc,2,8,EST_PADRAO.vc),vr:limitar(e.vr,5,20,EST_PADRAO.vr),
+    incMax:limitar(e.incMax,0,20,EST_PADRAO.incMax),idade:limitar(e.idade,14,90,EST_PADRAO.idade)};
+}
+
 function validarDados(d, backup=false){
   if(!registro(d)||!Array.isArray(d.treinos)||!d.treinos.every(treinoValido)){
     throw new Error("Formato de treino incompatível");
@@ -69,7 +85,7 @@ function validarDados(d, backup=false){
   return {treinos,corpo,modelos,metas,ativo:treinos.some(w=>w.id===d.ativo)?d.ativo:null,cfg};
 }
 
-let DB=vazio(),ultimaGravacao=null,leituraFalhou=false;
+let DB=vazio(),ultimaGravacao=null,leituraFalhou=false,gravacaoPendente=false;
 function avisoDados(m=""){
   const aviso=document.getElementById("storageNotice");
   aviso.textContent=m;
@@ -81,11 +97,12 @@ function load(){
     if(ultimaGravacao!==null)DB=validarDados(JSON.parse(ultimaGravacao));
   }catch(e){
     leituraFalhou=true;
-    avisoDados("⚠️ Não foi possível abrir os dados locais. Se tiver um backup, use Dados para restaurá-lo.");
+    avisoDados("⚠️ Falha ao ler o histórico. Mantenha o app instalado e procure uma atualização em Dados antes de restaurar um backup.");
   }
 }
 function save(proximo=DB, substituir=false){
   try{
+    if(proximo===DB)gravacaoPendente=true;
     if(leituraFalhou&&!substituir)return false;
     if(localStorage.getItem(KEY)!==ultimaGravacao){
       avisoDados("⚠️ Outra janela alterou os registros. Se fez alterações aqui, exporte um backup desta janela antes de fechá-la.");
@@ -96,6 +113,7 @@ function save(proximo=DB, substituir=false){
     ultimaGravacao=raw;
     DB=proximo;
     leituraFalhou=false;
+    gravacaoPendente=false;
     avisoDados();
     return true;
   }catch(e){
@@ -156,10 +174,10 @@ function aplicarVisao(){
   const m=DB.cfg.view||"auto";
   const desk=m==="desk"||(m==="auto"&&window.innerWidth>=900);
   document.body.classList.toggle("desk",desk);
-  document.querySelectorAll("#viewsw button").forEach(b=>b.classList.toggle("on",b.dataset.vm===m));
+  document.querySelectorAll("#viewsw [data-vm]").forEach(b=>b.classList.toggle("on",b.dataset.vm===m));
   Object.values(charts).forEach(c=>{try{c.resize()}catch(e){}});
 }
-document.querySelectorAll("#viewsw button").forEach(b=>b.onclick=()=>{
+document.querySelectorAll("#viewsw [data-vm]").forEach(b=>b.onclick=()=>{
   DB.cfg.view=b.dataset.vm;const gravado=save();aplicarVisao();
   if(gravado)toast(b.dataset.vm==="desk"?"🖥️ Modo desktop":b.dataset.vm==="mob"?"📱 Modo celular":"🔄 Automático pelo tamanho da tela");
 });
@@ -173,12 +191,23 @@ function aplicarTema(){
   const modo=DB.cfg.tema||"escuro",claro=temaEfetivo()==="claro";
   document.body.classList.toggle("claro",claro);
   if(document.documentElement&&document.documentElement.style)document.documentElement.style.colorScheme=claro?"light":"dark"; /* calendário, seletores e barras nativas no mesmo tema */
-  document.querySelectorAll("[data-tema]").forEach(b=>b.classList.toggle("on",b.dataset.tema===modo));
+  document.querySelectorAll("[data-tema]").forEach(b=>{
+    const selecionado=b.dataset.tema===modo;
+    b.classList.toggle("on",selecionado);
+    b.setAttribute("aria-pressed",String(selecionado));
+  });
   const m=document.querySelector('meta[name="theme-color"]');if(m&&m.setAttribute)m.setAttribute("content",claro?"#f4efe3":"#0b0d12");
   const info=document.querySelector("#temaInfo");
-  if(info)info.innerHTML=modo==="auto"?`🌓 Automático: agora está <b>${claro?"☀️ claro":"🌙 escuro"}</b>, seguindo o aparelho.`:`Tema fixo: <b>${claro?"☀️ claro":"🌙 escuro"}</b>. Escolha 🌓 Automático para acompanhar o dia e a noite do aparelho.`;
+  if(info)info.innerHTML=modo==="auto"
+    ? `🌓 O app acompanha o aparelho. Agora está no modo <b>${claro?"claro":"escuro"}</b>.`
+    : `O tema está fixo no modo <b>${claro?"claro":"escuro"}</b>.`;
 }
-function redesenhar(){const aberta=document.querySelector(".view.on");if(aberta&&aberta.id)ir(aberta.id.slice(2))} /* gráficos nas cores do tema */
+function redesenhar(){
+  // A troca automática de tema deve manter o campo em edição e a posição da página.
+  const aberta=document.querySelector(".view.on");
+  if(aberta?.id==="v-evo")renderEvo();
+  if(aberta?.id==="v-xp")renderXP();
+}
 document.querySelectorAll("[data-tema]").forEach(b=>b.onclick=()=>{
   DB.cfg.tema=b.dataset.tema;const gravado=save();aplicarTema();redesenhar();
   if(gravado)toast({claro:"☀️ Tema claro (pergaminho)",escuro:"🌙 Tema escuro (obsidiana)",auto:"🌓 Automático · segue o aparelho"}[b.dataset.tema]);
@@ -741,7 +770,8 @@ function renderEvoEsteira(){
     {label:"Velocidade média (km/h)",data:ul.map(s=>+s.vel.toFixed(2)),borderColor:PAL[0],backgroundColor:PAL[0],tension:.3,yAxisID:"y"},
     {label:"Subida (m)",data:ul.map(s=>s.elev),type:"bar",backgroundColor:"rgba(52,211,153,.45)",yAxisID:"y1"}]},
     options:{scales:{y:{title:{display:true,text:"km/h"},suggestedMin:Math.floor(Math.min(...ul.map(s=>s.vel),99))-1,suggestedMax:Math.ceil(Math.max(...ul.map(s=>s.vel),0))+1},y1:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},title:{display:true,text:"m"}}}}});
-  if(!ss.length)$("#estHint").innerHTML="🏃 Gere uma sessão em <b>Montar → Esteira personalizada</b> (ou toque em <b>Esteira de hoje</b>) e marque os segmentos: os gráficos aparecem aqui.";
+  $("#estHint").hidden=!ss.length;
+  $("#estVazio").hidden=!!ss.length;
 }
 function renderEvo(){
   renderHeat();renderEvoEsteira();
@@ -774,9 +804,19 @@ function cargaChart(ws){
 }
 
 /* ================= DADOS ================= */
-function backupTxt(){return JSON.stringify({app:"codice-do-treino-360x",versao:20,exportado:new Date().toISOString(),...DB},null,2)}
+function historicoIndisponivel(){
+  return leituraFalhou&&![DB.treinos,DB.corpo,DB.metas,DB.modelos].some(lista=>lista.length);
+}
+function backupTxt(){
+  if(historicoIndisponivel()){
+    toast("Não foi possível ler o histórico. A exportação foi suspensa para evitar um backup vazio.",true);
+    return null;
+  }
+  return JSON.stringify({app:"codice-do-treino-360x",versao:20,exportado:new Date().toISOString(),...DB},null,2);
+}
 $("#btnExport").onclick=async()=>{
   const nome=`codice-treino-backup-${hoje()}.json`,txt=backupTxt();
+  if(!txt)return;
   const arquivo=new File([txt],nome,{type:"application/json"});
   if(navigator.share&&navigator.canShare?.({files:[arquivo]})){
     try{await navigator.share({files:[arquivo]});return}
@@ -793,20 +833,40 @@ $("#btnExport").onclick=async()=>{
     toast("Use 📋 Copiar backup");
   }
 };
-$("#btnCopy").onclick=async()=>{try{await navigator.clipboard.writeText(backupTxt());toast("📋 Backup copiado")}catch(e){toast("Não foi possível copiar")}};
+$("#btnCopy").onclick=async()=>{
+  const txt=backupTxt();
+  if(!txt)return;
+  try{await navigator.clipboard.writeText(txt);toast("📋 Backup copiado")}catch(e){toast("Não foi possível copiar")}
+};
 /* ================= SINCRONIZAÇÃO ENTRE APARELHOS (mesclar backups) ================= */
-const marcasTreino=w=>w.blocos.reduce((a,b)=>a+b.itens.reduce((x,it)=>x+it.feito.filter(Boolean).length+(it.extra||[]).filter(Boolean).length,0),0);
-function melhorTreino(local,vindo){
-  if((local.status==="concluido")!==(vindo.status==="concluido"))return local.status==="concluido"?local:vindo;
-  const ml=marcasTreino(local),mv=marcasTreino(vindo);
-  if(ml!==mv)return mv>ml?vindo:local;
-  return (vindo.concluido||0)>(local.concluido||0)?vindo:local;
+// Só aceite outra versão do mesmo treino se ela preservar os dados já registrados.
+function preservaProgresso(antes,depois){
+  if(antes.status==="concluido"&&depois.status!=="concluido")return false;
+  if(antes.data!==depois.data||antes.nome!==depois.nome||antes.tipo!==depois.tipo||
+     antes.blocos.length!==depois.blocos.length)return false;
+  const mantemMarcas=(a,b)=>b.length>=a.length&&a.every((v,i)=>!v||b[i]);
+  return antes.blocos.every((bloco,bi)=>{
+    const itens=depois.blocos[bi].itens;
+    return bloco.itens.length===itens.length&&bloco.itens.every((a,ii)=>{
+      const b=itens[ii];
+      return a.nome===b.nome&&a.un===b.un&&a.feito.length===b.feito.length&&
+        ["carga","real","alvo","alvoBase"].every(k=>a[k]==null||a[k]===b[k])&&
+        mantemMarcas(a.feito,b.feito)&&mantemMarcas(a.extra||[],b.extra||[]);
+    });
+  });
 }
 function mesclarDados(local,vindo){
   const r={treinos:[...local.treinos],corpo:[...local.corpo],modelos:[...local.modelos],metas:[...local.metas],ativo:local.ativo??vindo.ativo,cfg:{...local.cfg}};
-  const n={novos:0,atualizados:0,corpo:0,modelos:0,metas:0};
-  vindo.treinos.forEach(w=>{const i=r.treinos.findIndex(x=>x.id===w.id);
-    if(i<0){r.treinos.push(w);n.novos++}else{const m=melhorTreino(r.treinos[i],w);if(m!==r.treinos[i]){r.treinos[i]=m;n.atualizados++}}});
+  const n={novos:0,atualizados:0,corpo:0,modelos:0,metas:0,conflitos:[]};
+  vindo.treinos.forEach(w=>{
+    const i=r.treinos.findIndex(x=>x.id===w.id);
+    if(i<0){r.treinos.push(w);n.novos++;return}
+    const atual=r.treinos[i];
+    if(preservaProgresso(w,atual))return;
+    if(!preservaProgresso(atual,w)){n.conflitos.push(atual);return}
+    r.treinos[i]=w;
+    n.atualizados++;
+  });
   const chave=c=>c.data+"|"+medidas.map(k=>c[k]??"").join(",");
   const ids=new Set(r.corpo.map(c=>c.id)),chaves=new Set(r.corpo.map(chave));
   vindo.corpo.forEach(c=>{if(!ids.has(c.id)&&!chaves.has(chave(c))){r.corpo.push(c);ids.add(c.id);chaves.add(chave(c));n.corpo++}});
@@ -818,6 +878,10 @@ function mesclarDados(local,vindo){
   return{dados:r,n};
 }
 function renderSync(){
+  if(leituraFalhou){
+    $("#syncKpis").textContent="Falha ao ler os dados salvos neste aparelho.";
+    return;
+  }
   const ult=DB.cfg.ultimaSync?new Date(DB.cfg.ultimaSync):null;
   $("#syncKpis").innerHTML=kpi(DB.treinos.length,"treinos aqui")+kpi(DB.corpo.length,"medidas aqui")+kpi(ult?ult.toLocaleDateString("pt-BR")+" "+ult.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"nunca","última mescla");
 }
@@ -827,7 +891,10 @@ function prepararImportacao(textoJson){
   try{
     const dados=validarDados(JSON.parse(textoJson),true),{n}=mesclarDados(DB,dados);
     importacao=dados;
-    $("#importSummary").innerHTML=`📦 O backup tem <b>${dados.treinos.length}</b> treino(s), <b>${dados.corpo.length}</b> medida(s), <b>${dados.modelos.length}</b> modelo(s) e <b>${dados.metas.length}</b> meta(s).<br>🔄 <b>Mesclar</b> traz <b>${n.novos}</b> treino(s) novo(s), atualiza <b>${n.atualizados}</b>, e soma <b>${n.corpo}</b> medida(s), <b>${n.modelos}</b> modelo(s) e <b>${n.metas}</b> meta(s) — sem apagar nada daqui.<br>⚠️ <b>Restaurar</b> troca tudo deste aparelho pelo conteúdo do arquivo.`;
+    const conflitos=n.conflitos.length
+      ? `<br>⚠️ <b>Conflito em ${n.conflitos.length} treino(s).</b> A mescla mantém a versão deste aparelho. Confira no outro aparelho antes de descartar o arquivo.<br>${n.conflitos.slice(0,3).map(w=>esc(w.nome)+" · "+fmtD(w.data)).join("<br>")}${n.conflitos.length>3?"<br>…":""}`
+      : "";
+    $("#importSummary").innerHTML=`📦 O backup tem <b>${dados.treinos.length}</b> treino(s), <b>${dados.corpo.length}</b> medida(s), <b>${dados.modelos.length}</b> modelo(s) e <b>${dados.metas.length}</b> meta(s).<br>🔄 <b>Mesclar</b> traz <b>${n.novos}</b> treino(s) novo(s), atualiza <b>${n.atualizados}</b>, e soma <b>${n.corpo}</b> medida(s), <b>${n.modelos}</b> modelo(s) e <b>${n.metas}</b> meta(s).${conflitos}<br>⚠️ <b>Restaurar</b> troca tudo deste aparelho pelo conteúdo do arquivo.`;
     $("#importPreview").hidden=false;return true;
   }catch(x){
     toast("❌ Backup inválido ou incompatível. Seus dados atuais foram preservados.");return false;
@@ -848,22 +915,21 @@ function posImportacao(msg){
 }
 $("#btnMesclar").onclick=()=>{
   if(!importacao)return;
+  if(leituraFalhou)return toast("Mescla indisponível até recuperar a leitura dos dados deste aparelho.",true);
   const{dados,n}=mesclarDados(DB,importacao);
   dados.cfg.ultimaSync=new Date().toISOString();
   if(!save(dados))return;
-  posImportacao(`🔄 Mesclado: +${n.novos} treino(s), ${n.atualizados} atualizado(s), +${n.corpo} medida(s)`);
+  posImportacao(n.conflitos.length
+    ? `🔄 Mescla feita. Mantidos os treinos locais em ${n.conflitos.length} conflito(s).`
+    : `🔄 Mesclado: +${n.novos} treino(s), ${n.atualizados} atualizado(s), +${n.corpo} medida(s)`);
 };
 $("#btnImport").onclick=()=>{
   if(!importacao||!save(importacao,true))return;
-  importacao=null;
-  $("#importPreview").hidden=true;
-  $("#fImport").value="";
-  hmMeses=DB.cfg.hmMeses;
-  timerFechar();
-  renderModelos();aplicarVisao();aplicarTema();hdrXP();renderSync();toast("✅ Backup restaurado");
+  initEsteira();
+  posImportacao("✅ Backup restaurado");
 };
 $("#btnApagar").onclick=function(){
-  if(this.dataset.c){if(!save({...vazio(),cfg:DB.cfg},true))return;timerFechar();renderModelos();hdrXP();toast("🗑️ Tudo apagado");this.dataset.c="";this.textContent="🗑️ Apagar todos os dados"}
+  if(this.dataset.c){if(!save({...vazio(),cfg:DB.cfg},true))return;timerFechar();renderModelos();hdrXP();renderSync();toast("🗑️ Tudo apagado");this.dataset.c="";this.textContent="🗑️ Apagar todos os dados"}
   else{this.dataset.c="1";this.textContent="⚠️ Toque de novo para apagar TUDO";setTimeout(()=>{this.dataset.c="";this.textContent="🗑️ Apagar todos os dados"},4000)}
 };
 
@@ -1005,20 +1071,6 @@ function renderMetas(){
 }
 
 /* ================= ESTEIRA PERSONALIZADA ================= */
-const EST_TIPOS={
-  leve:{n:"🚶 Caminhada leve",d:"Recuperação ativa e dias pós-plantão. Ritmo de conversa fácil (Z1–Z2)."},
-  z2:{n:"🔥 Zona 2 · queima de gordura",d:"Caminhada rápida inclinada: base aeróbica e maior uso de gordura como combustível. Dá para conversar em frases curtas."},
-  subida:{n:"⛰️ Subida progressiva",d:"Rampa crescente a cada 3 min (estilo 12-3-30): baixo impacto e alto gasto. Não se segure no corrimão."},
-  inter:{n:"⚡ Intervalado caminhada/corrida",d:"Alterna tiros de corrida e caminhada de recuperação. Melhora VO₂máx e condicionamento."},
-  corrida:{n:"🏃 Corrida progressiva",d:"Corrida contínua em blocos de 5 min, cada um um pouco mais rápido."}
-};
-const EST_PADRAO={tipo:"z2",dur:30,nivel:2,vc:5.5,vr:8,incMax:12,idade:37};
-const limitar=(v,a,b,p)=>numero(v)&&v>=a&&v<=b?v:p;
-function esteiraCfgValida(e){
-  return{tipo:Object.hasOwn(EST_TIPOS,e.tipo)?e.tipo:EST_PADRAO.tipo,dur:[20,30,40,45,60].includes(e.dur)?e.dur:EST_PADRAO.dur,
-    nivel:[1,2,3].includes(e.nivel)?e.nivel:EST_PADRAO.nivel,vc:limitar(e.vc,2,8,EST_PADRAO.vc),vr:limitar(e.vr,5,20,EST_PADRAO.vr),
-    incMax:limitar(e.incMax,0,20,EST_PADRAO.incMax),idade:limitar(e.idade,14,90,EST_PADRAO.idade)};
-}
 /* monta os segmentos: fase, minutos, km/h, inclinação, modo (caminhada/corrida) e zona */
 function planoEsteira(o){
   const S=[],r1=v=>Math.round(v*10)/10,inc=v=>Math.max(0,Math.min(o.incMax,Math.round(v*2)/2));
@@ -1065,7 +1117,7 @@ function renderEsteira(){
   const alertas=[];
   if((o.tipo==="inter"||o.tipo==="corrida")&&semanaAtual()<5)alertas.push(`⚠️ <b>Retomada (semana ${semanaAtual()}):</b> corrida e intervalado só a partir da semana 5 do rodízio. Até lá, prefira Zona 2 ou Subida.`);
   if(o.tipo==="subida"&&o.incMax<8)alertas.push("ℹ️ Sua esteira vai só até "+fmt1(o.incMax)+"% — a subida fica limitada a esse teto.");
-  alertas.push("🩺 Pare se houver dor no peito, falta de ar desproporcional, tontura ou palpitação. Urina escura ou dor muscular intensa nos dias seguintes → dosar CK.");
+  alertas.push("🩺 Pare se houver dor no peito, falta de ar desproporcional, tontura ou palpitação. Se a urina ficar escura ou houver dor muscular muito acima do esperado ou fraqueza intensa durante ou após o treino, procure atendimento médico imediatamente.");
   $("#eAviso").innerHTML=alertas.map(a=>`<div class="alert">${a}</div>`).join("");
   return{o,S,t};
 }
@@ -1105,20 +1157,78 @@ initEsteira();
 aplicarVisao();hdrXP();
 if(DB.ativo&&getW(DB.ativo)&&getW(DB.ativo).status==="ativo")ir("check");
 const VERSAO_APP="2.1";
-let swReg=null,recarregando=false;
-function mostrarAtualizacao(){if(swReg&&swReg.waiting)$("#updBanner").hidden=false}
-$("#verInfo").innerHTML=`📲 Você está na <b>v${VERSAO_APP}</b>. Se outro aparelho mostrar versão mais antiga, abra-o com internet e toque em <b>Procurar atualização</b>.`;
-$("#btnUpd").onclick=()=>{if(swReg&&swReg.waiting)swReg.waiting.postMessage({tipo:"atualizar-codice"});else location.reload()};
+let swReg=null, atualizacaoPedida=false, recarregando=false, versaoAtivada=false;
+function mostrarAtualizacao(){
+  if(!swReg?.waiting&&!versaoAtivada)return;
+  $("#updBanner").hidden=false;
+  $("#btnBuscarVer").textContent="🔄 Atualizar agora";
+  $("#statusVer").textContent="Nova versão pronta. Atualize quando terminar o treino.";
+}
+function podeAtualizar(){
+  if(TM.h!=null){
+    toast("Termine ou feche o cronômetro antes de atualizar.",true);
+    return false;
+  }
+  if(gravacaoPendente&&!historicoIndisponivel()){
+    toast("Há alterações sem salvar. Exporte um backup em Dados antes de sair.",true);
+    return false;
+  }
+  return true;
+}
+function aplicarAtualizacao(){
+  if(!podeAtualizar()||recarregando)return;
+  if(swReg?.waiting){
+    atualizacaoPedida=true;
+    swReg.waiting.postMessage({tipo:"atualizar-codice"});
+  }else if(versaoAtivada){
+    recarregando=true;
+    location.reload();
+  }
+}
+function aoTrocarControle(){
+  if(recarregando)return;
+  versaoAtivada=true;
+  // Outra janela pode ter ativado a versão. Não interrompa a sessão nesta janela.
+  if(atualizacaoPedida&&podeAtualizar()){
+    recarregando=true;
+    location.reload();
+  }else mostrarAtualizacao();
+}
+$("#verInfo").innerHTML=`📲 Versão instalada <b>v${VERSAO_APP}</b>`;
+$("#btnUpd").onclick=aplicarAtualizacao;
 $("#btnBuscarVer").onclick=async()=>{
-  if(!swReg)return toast("Atualização automática indisponível aqui · recarregue a página");
-  try{await swReg.update()}catch(e){}
-  setTimeout(()=>{if(swReg.waiting)mostrarAtualizacao();else toast(swReg.installing?"⏳ Baixando a versão nova…":"✅ Você já está na versão mais recente")},1500);
+  if(swReg?.waiting||versaoAtivada)return aplicarAtualizacao();
+  const status=$("#statusVer");
+  if(!swReg){status.textContent="Atualização indisponível. Reabra o app com internet.";return}
+  status.textContent="Procurando atualização…";
+  try{
+    await swReg.update();
+    if(swReg.waiting||versaoAtivada)return mostrarAtualizacao();
+    status.textContent=swReg.installing?"Baixando a nova versão…":"Você está na versão mais recente.";
+  }catch(e){
+    status.textContent="Não foi possível verificar a versão. Confira a internet e tente novamente.";
+  }
 };
 if("serviceWorker" in navigator&&window.isSecureContext&&location.protocol!=="file:"){
+  let controlado=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(controlado)aoTrocarControle();
+    controlado=true;
+  });
   navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(reg=>{
-    swReg=reg;mostrarAtualizacao();
-    reg.addEventListener("updatefound",()=>{const nw=reg.installing;if(nw)nw.addEventListener("statechange",()=>{if(nw.state==="installed"&&navigator.serviceWorker.controller)mostrarAtualizacao()})});
+    swReg=reg;
+    mostrarAtualizacao();
+    function acompanhar(){
+      const nw=reg.installing;
+      if(!nw)return;
+      nw.addEventListener("statechange",()=>{
+        if(nw.state==="installed"&&navigator.serviceWorker.controller)mostrarAtualizacao();
+        if(nw.state==="redundant"&&!reg.waiting&&!versaoAtivada)
+          $("#statusVer").textContent="O download não terminou. Tente novamente com internet.";
+      });
+    }
+    acompanhar();
+    reg.addEventListener("updatefound",acompanhar);
   }).catch(e=>console.warn("Modo offline indisponível",e));
-  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(recarregando)return;recarregando=true;location.reload()});
 }
 renderSync();
